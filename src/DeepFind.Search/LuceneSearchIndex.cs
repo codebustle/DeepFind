@@ -123,8 +123,8 @@ public sealed partial class LuceneSearchIndex : ISearchIndex
         var limit = Math.Clamp(request.Limit, 1, 1000);
         var sort = request.Sort switch
         {
-            SortOrder.Modified => new SortField("modified", SortFieldType.INT64, true),
-            SortOrder.ModifiedOldest => new SortField("modified", SortFieldType.INT64),
+            SortOrder.Modified => new SortField("modified", new ModifiedDateComparerSource(newestFirst: true)),
+            SortOrder.ModifiedOldest => new SortField("modified", new ModifiedDateComparerSource(newestFirst: false)),
             SortOrder.Name => new SortField("nameExact", SortFieldType.STRING),
             SortOrder.NameDescending => new SortField("nameExact", SortFieldType.STRING, true),
             SortOrder.Size => new SortField("size", SortFieldType.INT64, true),
@@ -257,9 +257,53 @@ public sealed partial class LuceneSearchIndex : ISearchIndex
         return new QueryWrapperFilter(query);
     }
 
+    // Normalize only sort keys in the committed reader. All invalid/missing ticks
+    // share a final key in either direction; the existing id sort resolves ties.
+    // The raw persisted timestamps and legacy index format remain unchanged.
+    private sealed class ModifiedDateComparerSource(bool newestFirst) : FieldComparerSource
+    {
+        public override FieldComparer NewComparer(string fieldname, int numHits, int sortPos, bool reversed) =>
+            new ModifiedDateComparer(fieldname, numHits, newestFirst);
+    }
+
+    private sealed record DateSortKey(long Value) : IComparable<DateSortKey>
+    {
+        public int CompareTo(DateSortKey? other) => other is null ? 1 : Value.CompareTo(other.Value);
+    }
+
+    private sealed class ModifiedDateComparer(string field, int numHits, bool newestFirst) : FieldComparer<DateSortKey>
+    {
+        private readonly long[] slots = new long[numHits];
+        private FieldCache.Int64s values = FieldCache.Int64s.EMPTY;
+        private long bottom;
+        private long top;
+
+        private long Key(int doc)
+        {
+            var ticks = values.Get(doc);
+            if (ticks <= 0 || ticks > DateTime.MaxValue.Ticks)
+                return long.MaxValue;
+            return newestFirst ? -ticks : ticks;
+        }
+
+        public override int Compare(int slot1, int slot2) => slots[slot1].CompareTo(slots[slot2]);
+        public override int CompareBottom(int doc) => bottom.CompareTo(Key(doc));
+        public override int CompareTop(int doc) => top.CompareTo(Key(doc));
+        public override void Copy(int slot, int doc) => slots[slot] = Key(doc);
+        public override void SetBottom(int slot) => bottom = slots[slot];
+        public override void SetTopValue(DateSortKey value) => top = value.Value;
+        public override DateSortKey this[int slot] => new(slots[slot]);
+
+        public override FieldComparer SetNextReader(AtomicReaderContext context)
+        {
+            values = FieldCache.DEFAULT.GetInt64s(context.AtomicReader, field, false);
+            return this;
+        }
+    }
+
     private static FileVersion ReadFile(Document doc) =>
         new(doc.Get("originalPath"), doc.GetField("size").GetInt64Value()!.Value,
-            doc.GetField("modified").GetInt64Value()!.Value);
+            doc.GetField("modified")?.GetInt64Value() ?? 0);
 
     private IndexWriter OpenWriter() => new(directory, new IndexWriterConfig(Version, analyzer));
     private DirectoryReader OpenReader()
