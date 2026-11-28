@@ -10,6 +10,11 @@ using Lucene.Net.Util;
 
 namespace DeepFind.Search;
 
+public sealed class SearchIndexTruncatedException(Exception innerException)
+    : IOException("The local search index is truncated.", innerException)
+{
+}
+
 public sealed partial class LuceneSearchIndex : ISearchIndex
 {
     private const LuceneVersion Version = LuceneVersion.LUCENE_48;
@@ -28,11 +33,16 @@ public sealed partial class LuceneSearchIndex : ISearchIndex
             writer.Commit();
             readers = new SearcherManager(directory, null);
         }
-        catch
+        catch (Exception error)
         {
             writer?.Rollback();
             directory.Dispose();
             analyzer.Dispose();
+            // A truncated segment manifest may surface as EndOfStreamException
+            // instead of Lucene's corruption exceptions. Distinguish it from
+            // unrelated I/O errors so the app can offer explicit recovery.
+            if (error is EndOfStreamException)
+                throw new SearchIndexTruncatedException(error);
             throw;
         }
     }
@@ -113,23 +123,55 @@ public sealed partial class LuceneSearchIndex : ISearchIndex
         var limit = Math.Clamp(request.Limit, 1, 1000);
         var sort = request.Sort switch
         {
-            SortOrder.Modified => new SortField("modified", SortFieldType.INT64, true),
+            SortOrder.Modified => new SortField("modified", new ModifiedDateComparerSource(newestFirst: true)),
+            SortOrder.ModifiedOldest => new SortField("modified", new ModifiedDateComparerSource(newestFirst: false)),
             SortOrder.Name => new SortField("nameExact", SortFieldType.STRING),
+            SortOrder.NameDescending => new SortField("nameExact", SortFieldType.STRING, true),
             SortOrder.Size => new SortField("size", SortFieldType.INT64, true),
+            SortOrder.SizeAscending => new SortField("size", SortFieldType.INT64),
             SortOrder.Path => new SortField("pathSort", SortFieldType.STRING),
-            _ => null
+            SortOrder.PathDescending => new SortField("pathSort", SortFieldType.STRING, true),
+            _ => SortField.FIELD_SCORE
         };
         cancellationToken.ThrowIfCancellationRequested();
-        TopDocsCollector<ScoreDoc> relevance = TopScoreDocCollector.Create(limit, false);
-        var sorted = sort is null ? null : TopFieldCollector.Create(
-            new Sort(sort, new SortField("id", SortFieldType.STRING)), limit, false, false, false, false);
-        ICollector collector = sorted is null ? relevance : sorted;
-        searcher.Search(query, filter, Collector.NewAnonymous(collector.SetScorer, doc =>
+        var ordering = new Sort(sort, new SortField("id", SortFieldType.STRING));
+        // Count and collect within the same committed reader. Only the requested page's
+        // stored documents are deserialized. Clamp a stale page after index shrinkage.
+        var counter = new TotalHitCountCollector();
+        Collect(counter);
+        var total = counter.TotalHits;
+        if (total == 0)
+            return new(0, [], 1);
+        var pageCount = (total - 1) / limit + 1;
+        var page = Math.Clamp(request.Page, 1, pageCount);
+        var offset = (page - 1) * limit;
+        var count = Math.Min(limit, total - offset);
+        // Lucene search-after advances in bounded chunks, even for deep pages. The
+        // unique id tie-break makes relevance and every explicit sort deterministic.
+        FieldDoc? after = null;
+        TopDocs top;
+        var skipped = 0;
+        do
         {
             cancellationToken.ThrowIfCancellationRequested();
-            collector.Collect(doc);
-        }, collector.SetNextReader, () => collector.AcceptsDocsOutOfOrder));
-        var top = sorted is null ? relevance.GetTopDocs() : sorted.GetTopDocs();
+            var take = skipped < offset ? Math.Min(1000, offset - skipped) : count;
+            var collector = TopFieldCollector.Create(ordering, take, after, true, false, false, false);
+            Collect(collector);
+            top = collector.GetTopDocs();
+            if (skipped >= offset)
+                break;
+            skipped += top.ScoreDocs.Length;
+            if (top.ScoreDocs.Length == 0)
+                throw new InvalidOperationException("The committed search snapshot changed unexpectedly.");
+            after = (FieldDoc)top.ScoreDocs[^1];
+        } while (true);
+
+        void Collect(ICollector collector) => searcher.Search(query, filter,
+            Collector.NewAnonymous(collector.SetScorer, doc =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                collector.Collect(doc);
+            }, collector.SetNextReader, () => collector.AcceptsDocsOutOfOrder));
 
         var words = MatchTerms(highlights);
         var exact = phrases.Length == 0 ? null : new Regex(
@@ -144,7 +186,7 @@ public sealed partial class LuceneSearchIndex : ISearchIndex
             var (snippet, location) = Snippet(parts, exact, words);
             hits.Add(new(ReadFile(doc), snippet, location, highlights));
         }
-        return new(top.TotalHits, hits);
+        return new(total, hits, page);
     }
 
     public string ReadPreview(SearchHit hit)
@@ -215,9 +257,53 @@ public sealed partial class LuceneSearchIndex : ISearchIndex
         return new QueryWrapperFilter(query);
     }
 
+    // Normalize only sort keys in the committed reader. All invalid/missing ticks
+    // share a final key in either direction; the existing id sort resolves ties.
+    // The raw persisted timestamps and legacy index format remain unchanged.
+    private sealed class ModifiedDateComparerSource(bool newestFirst) : FieldComparerSource
+    {
+        public override FieldComparer NewComparer(string fieldname, int numHits, int sortPos, bool reversed) =>
+            new ModifiedDateComparer(fieldname, numHits, newestFirst);
+    }
+
+    private sealed record DateSortKey(long Value) : IComparable<DateSortKey>
+    {
+        public int CompareTo(DateSortKey? other) => other is null ? 1 : Value.CompareTo(other.Value);
+    }
+
+    private sealed class ModifiedDateComparer(string field, int numHits, bool newestFirst) : FieldComparer<DateSortKey>
+    {
+        private readonly long[] slots = new long[numHits];
+        private FieldCache.Int64s values = FieldCache.Int64s.EMPTY;
+        private long bottom;
+        private long top;
+
+        private long Key(int doc)
+        {
+            var ticks = values.Get(doc);
+            if (ticks <= 0 || ticks > DateTime.MaxValue.Ticks)
+                return long.MaxValue;
+            return newestFirst ? -ticks : ticks;
+        }
+
+        public override int Compare(int slot1, int slot2) => slots[slot1].CompareTo(slots[slot2]);
+        public override int CompareBottom(int doc) => bottom.CompareTo(Key(doc));
+        public override int CompareTop(int doc) => top.CompareTo(Key(doc));
+        public override void Copy(int slot, int doc) => slots[slot] = Key(doc);
+        public override void SetBottom(int slot) => bottom = slots[slot];
+        public override void SetTopValue(DateSortKey value) => top = value.Value;
+        public override DateSortKey this[int slot] => new(slots[slot]);
+
+        public override FieldComparer SetNextReader(AtomicReaderContext context)
+        {
+            values = FieldCache.DEFAULT.GetInt64s(context.AtomicReader, field, false);
+            return this;
+        }
+    }
+
     private static FileVersion ReadFile(Document doc) =>
         new(doc.Get("originalPath"), doc.GetField("size").GetInt64Value()!.Value,
-            doc.GetField("modified").GetInt64Value()!.Value);
+            doc.GetField("modified")?.GetInt64Value() ?? 0);
 
     private IndexWriter OpenWriter() => new(directory, new IndexWriterConfig(Version, analyzer));
     private DirectoryReader OpenReader()
