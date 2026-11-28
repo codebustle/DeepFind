@@ -61,7 +61,12 @@ try {
         if ($result) { $result }
         else { By-Name $main 'document-050.txt' }
     }
-    Invoke-Control (By-Id $main ViewOptions)
+    Invoke-Control (Wait-For 'visible enabled View options after sort' {
+        try {
+            $control=By-Id $main ViewOptions
+            if($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen){$control}
+        } catch [System.Windows.Automation.ElementNotAvailableException] {}
+    } 15)
     foreach ($option in @('File path','Match location','Content excerpt','Modified date')) { Toggle-ResultOption $option }
     $null = Wait-For 'all four view flags persisted' {
         $s = Read-Settings
