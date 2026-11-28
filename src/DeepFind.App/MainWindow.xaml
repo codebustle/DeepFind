@@ -135,10 +135,12 @@
                     Margin="0,0,4,4" AutomationProperties.Name="Next page" AutomationProperties.AutomationId="NextPage" />
             <Button Content="›|" Click="OnLastPage" IsEnabled="{Binding CanNext}" Style="{StaticResource SoftButton}"
                     Margin="0,0,10,4" AutomationProperties.Name="Last page" AutomationProperties.AutomationId="LastPage" />
-            <TextBlock Text="Per page" VerticalAlignment="Center" Margin="0,0,6,4" FontSize="12" />
-            <ComboBox ItemsSource="{Binding PageSizes, RelativeSource={RelativeSource AncestorType=Window}}"
-                      SelectedItem="{Binding PageSize}" Style="{StaticResource SoftComboBox}" MinWidth="76"
-                      Margin="0,0,0,4" AutomationProperties.Name="Results per page" AutomationProperties.AutomationId="PageSize" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
+                <TextBlock Text="Per page" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" />
+                <ComboBox ItemsSource="{Binding PageSizes, RelativeSource={RelativeSource AncestorType=Window}}"
+                          SelectedItem="{Binding PageSize}" Style="{StaticResource SoftComboBox}" MinWidth="76"
+                          AutomationProperties.Name="Results per page" AutomationProperties.AutomationId="PageSize" />
+            </StackPanel>
         </WrapPanel>
         <Grid Grid.Row="3">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="20">
