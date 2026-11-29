@@ -112,7 +112,7 @@
                 <RadioButton Content="PDF" GroupName="Types" Tag="Pdf" Checked="OnFilter" Style="{StaticResource FilterButton}" MinWidth="48" />
                 <RadioButton Content="Excel" GroupName="Types" Tag="Excel" Checked="OnFilter" Style="{StaticResource FilterButton}" MinWidth="57" />
                 <ComboBox x:Name="SortBox" Width="170" Margin="4,0,4,4" VerticalAlignment="Center"
-                          Style="{StaticResource SoftComboBox}" ItemsSource="{Binding SortOptions, RelativeSource={RelativeSource AncestorType=Window}}"
+                          MinHeight="32" FontSize="13" ItemsSource="{Binding SortOptions, RelativeSource={RelativeSource AncestorType=Window}}"
                           SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding Sort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                           AutomationProperties.Name="Sort results" AutomationProperties.AutomationId="SortBox" />
                 <Button Click="OnView" Style="{StaticResource SoftButton}" Margin="0,0,4,4"
@@ -143,6 +143,7 @@
         <WrapPanel Grid.Row="2" Margin="0,5,0,7">
             <TextBlock Text="{Binding ResultCount}" Width="192" TextTrimming="CharacterEllipsis" ToolTip="{Binding ResultCount}" AutomationProperties.AutomationId="ResultCount" Margin="0,0,12,4" VerticalAlignment="Center"
                        FontSize="12" Foreground="{DynamicResource Secondary}" AutomationProperties.LiveSetting="Polite" />
+            <StackPanel x:Name="PageNavigation" Orientation="Horizontal" VerticalAlignment="Center">
             <Button Content="|‹" Click="OnFirstPage" IsEnabled="{Binding CanPrevious}" Style="{StaticResource SoftButton}"
                     Margin="0,0,4,4" AutomationProperties.Name="First page" AutomationProperties.AutomationId="FirstPage" />
             <Button Content="‹" Click="OnPreviousPage" IsEnabled="{Binding CanPrevious}" Style="{StaticResource SoftButton}"
@@ -152,10 +153,11 @@
                     Margin="0,0,4,4" AutomationProperties.Name="Next page" AutomationProperties.AutomationId="NextPage" />
             <Button Content="›|" Click="OnLastPage" IsEnabled="{Binding CanNext}" Style="{StaticResource SoftButton}"
                     Margin="0,0,10,4" AutomationProperties.Name="Last page" AutomationProperties.AutomationId="LastPage" />
+            </StackPanel>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
                 <TextBlock Text="Per page" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" />
                 <ComboBox ItemsSource="{Binding PageSizes, RelativeSource={RelativeSource AncestorType=Window}}"
-                          SelectedItem="{Binding PageSize}" Style="{StaticResource SoftComboBox}" MinWidth="76"
+                          SelectedItem="{Binding PageSize}" MinWidth="76" MinHeight="32" FontSize="13"
                           AutomationProperties.Name="Results per page" AutomationProperties.AutomationId="PageSize" />
             </StackPanel>
         </WrapPanel>

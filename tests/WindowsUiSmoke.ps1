@@ -79,6 +79,27 @@ try {
     Invoke-Control $restore
     $null = Wait-For 'view defaults restored' { $s = Read-Settings; $s.ShowPath -and $s.ShowLocation -and $s.ShowExcerpt -and $s.ShowModified }
     Capture-Window $main 'dark-results'
+    # Verify the actual rendered dark dropdown surface, not a theme setting alone.
+    function Assert-DarkComboSurface($Element) {
+        $r = $Element.Current.BoundingRectangle
+        $width = [int]$r.Width; $height = [int]$r.Height
+        Assert-TestPointerTarget ([int]($r.X + $width / 2)) ([int]($r.Y + $height / 2))
+        $bitmap = [System.Drawing.Bitmap]::new($width,$height)
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $graphics.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$bitmap.Size)
+            $dark = 0
+            foreach ($x in @(0.5,0.65,0.75)) {
+                foreach ($y in @(0.25,0.5,0.75)) {
+                    $pixel = $bitmap.GetPixel([int]($width*$x),[int]($height*$y))
+                    if ([Math]::Max($pixel.R,[Math]::Max($pixel.G,$pixel.B)) -lt 128) { $dark++ }
+                }
+            }
+            if ($dark -lt 6) { throw "Dark theme $($Element.Current.AutomationId) rendered a light surface ($dark/9 dark samples)." }
+        } finally { $graphics.Dispose(); $bitmap.Dispose() }
+    }
+    Assert-DarkComboSurface (By-Id $main SortBox)
+    Assert-DarkComboSurface (By-Id $main PageSize)
     Click-TestControl (By-Id $main ThemeToggle)
     $null = Wait-For 'theme toggled by mouse and persisted' { (Read-Settings).Theme -eq 'Light' }
     Click-TestControl (By-Id $main ThemeToggle)

@@ -133,46 +133,9 @@
         <Setter Property="FontSize" Value="15" />
     </Style>
 
-    <Style x:Key="SoftComboItem" TargetType="ComboBoxItem">
-        <Setter Property="AutomationProperties.Name" Value="{Binding}" />
-        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="MinHeight" Value="28" />
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ComboBoxItem">
-                    <Border x:Name="Chrome" CornerRadius="6" Padding="8,4" Background="Transparent"
-                            BorderBrush="Transparent" BorderThickness="1">
-                        <ContentPresenter VerticalAlignment="Center" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Selected}" />
-                        </Trigger>
-                        <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Selected}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource FocusEdge}" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Chrome" Property="Opacity" Value="0.52" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-    <Style x:Key="SoftComboBox" TargetType="ComboBox">
-        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-        <Setter Property="Background" Value="{DynamicResource ControlSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="MinHeight" Value="32" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-        <!-- Keep the framework's native popup, toggle, focus and pointer behavior. -->
-    </Style>
-    <Style TargetType="ComboBox" BasedOn="{StaticResource SoftComboBox}" />
+    <!-- ComboBox and ComboBoxItem use the implicit Fluent theme styles supplied
+         by Application.ThemeMode. An explicit style without BasedOn falls back
+         to the legacy light template, even when the app palette is dark. -->
 
     <Style x:Key="SoftListItem" TargetType="ListBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource Ink}" />
