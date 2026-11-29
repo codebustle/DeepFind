@@ -157,6 +157,9 @@ function Read-Settings {
 }
 function Capture-Window($Element, [string]$Name) {
     Add-Type -AssemblyName System.Drawing
+    # DWM may briefly retain a fading dialog after its UIA peer disappears.
+    # Capture the settled presentation rather than the animation frame.
+    Start-Sleep -Milliseconds 350
     $rect = $Element.Current.BoundingRectangle
     $width = [int]$rect.Width; $height = [int]$rect.Height
     if ($width -lt 100 -or $height -lt 100) { throw "Invalid screenshot bounds: $width x $height" }

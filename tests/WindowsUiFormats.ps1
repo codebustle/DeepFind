@@ -46,32 +46,26 @@ function Close-Settings($Window) {
     $null=Wait-For 'settings closed' { -not (Find-AppElement 'Settings') }
 }
 function Select-Folder($Window,[string]$Path) {
-    # Native Windows picker; navigate to a test-only folder via its address bar.
+    # Use the native Folder field (not a shell address-bar focus heuristic).
+    # The bottom Folder field is the visible Edit immediately above Select Folder.
     $null=[DeepFindNativeDialogPointer]::SetForegroundWindow([IntPtr]$Window.Current.NativeWindowHandle)
-    [System.Windows.Forms.SendKeys]::SendWait('%d')
-    $address=Wait-For 'native folder address edit focused' {
-        $focus=$ae::FocusedElement
-        if ($focus -and $focus.Current.ProcessId -eq $script:process.Id -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { $focus }
+    $folder=Wait-For 'visible native Folder field' {
+        $fresh=Find-NativeDialogTitle 'Choose folders to index'
+        if (-not $fresh) { return }
+        $button=By-Name $fresh 'Select Folder'
+        if (-not $button) { return }
+        $bottom=$button.Current.BoundingRectangle.Top
+        $editCondition=[System.Windows.Automation.PropertyCondition]::new($ae::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit)
+        $edits=@($fresh.FindAll($scope,$editCondition) | Where-Object {
+            $r=$_.Current.BoundingRectangle
+            -not $_.Current.IsOffscreen -and $r.Width -gt 100 -and $r.Bottom -le $bottom -and ($bottom-$r.Bottom) -lt 70
+        } | Sort-Object {$_.Current.BoundingRectangle.Top} -Descending)
+        if ($edits.Count -gt 0) { $edits[0] }
     }
-    $value=Require-Pattern $address ([System.Windows.Automation.ValuePattern]::Pattern)
+    $value=Require-Pattern $folder ([System.Windows.Automation.ValuePattern]::Pattern)
     $value.SetValue($Path)
-    $null=Wait-For 'test fixture path entered in native address' { $value.Current.Value.TrimEnd('\') -ieq $Path.TrimEnd('\') }
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    # Confirm the shell actually navigated to the unique test directory before
-    # selecting it. Never accept the default Documents folder by accident.
-    $parentName=Split-Path (Split-Path $Path -Parent) -Leaf
-    $leaf=Split-Path $Path -Leaf
-    $null=Wait-For 'native fixture breadcrumb after navigation' {
-        try {
-            $fresh=Find-NativeDialogTitle 'Choose folders to index'
-            if ($fresh) {
-                ((By-Name $fresh $parentName) -and (By-Name $fresh $leaf)) -or (By-Name $fresh "Address: $Path")
-            }
-        } catch [System.Windows.Automation.ElementNotAvailableException] { }
-    }
-    # Shell navigation rebuilds the provider's element tree. Resolve a new
-    # dialog and visible button after Enter instead of reusing a stale root.
-    $button=Wait-For 'native Select Folder control after navigation' {
+    $null=Wait-For 'exact test fixture path entered in native Folder field' { $value.Current.Value.TrimEnd('\') -ieq $Path.TrimEnd('\') }
+    $button=Wait-For 'native Select Folder control after entering path' {
         try {
             $fresh=Find-NativeDialogTitle 'Choose folders to index'
             if ($fresh) {
