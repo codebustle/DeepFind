@@ -46,26 +46,18 @@ function Close-Settings($Window) {
     $null=Wait-For 'settings closed' { -not (Find-AppElement 'Settings') }
 }
 function Select-Folder($Window,[string]$Path) {
-    # Use the native Folder field (not a shell address-bar focus heuristic).
-    # The bottom Folder field is the visible Edit immediately above Select Folder.
+    # This actual native keyboard-and-pointer route passed on the Windows 11
+    # client. Do not depend on the server shell exposing a particular Edit peer.
+    # The caller must still assert that the exact disposable path was staged.
     $null=[DeepFindNativeDialogPointer]::SetForegroundWindow([IntPtr]$Window.Current.NativeWindowHandle)
-    $folder=Wait-For 'visible native Folder field' {
-        $fresh=Find-NativeDialogTitle 'Choose folders to index'
-        if (-not $fresh) { return }
-        $button=By-Name $fresh 'Select Folder'
-        if (-not $button) { return }
-        $bottom=$button.Current.BoundingRectangle.Top
-        $editCondition=[System.Windows.Automation.PropertyCondition]::new($ae::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit)
-        $edits=@($fresh.FindAll($scope,$editCondition) | Where-Object {
-            $r=$_.Current.BoundingRectangle
-            -not $_.Current.IsOffscreen -and $r.Width -gt 100 -and $r.Bottom -le $bottom -and ($bottom-$r.Bottom) -lt 70
-        } | Sort-Object {$_.Current.BoundingRectangle.Top} -Descending)
-        if ($edits.Count -gt 0) { $edits[0] }
-    }
-    $value=Require-Pattern $folder ([System.Windows.Automation.ValuePattern]::Pattern)
-    $value.SetValue($Path)
-    $null=Wait-For 'exact test fixture path entered in native Folder field' { $value.Current.Value.TrimEnd('\') -ieq $Path.TrimEnd('\') }
-    $button=Wait-For 'native Select Folder control after entering path' {
+    [System.Windows.Forms.Clipboard]::SetText($Path)
+    [System.Windows.Forms.SendKeys]::SendWait('%d')
+    Start-Sleep -Milliseconds 300
+    [System.Windows.Forms.SendKeys]::SendWait('^v')
+    Start-Sleep -Milliseconds 200
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Start-Sleep -Milliseconds 500
+    $button=Wait-For 'native Select Folder control after navigation' {
         try {
             $fresh=Find-NativeDialogTitle 'Choose folders to index'
             if ($fresh) {
