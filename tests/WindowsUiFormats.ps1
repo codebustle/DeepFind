@@ -48,10 +48,27 @@ function Close-Settings($Window) {
 function Select-Folder($Window,[string]$Path) {
     # Native Windows picker; navigate to a test-only folder via its address bar.
     $null=[DeepFindNativeDialogPointer]::SetForegroundWindow([IntPtr]$Window.Current.NativeWindowHandle)
-    [System.Windows.Forms.Clipboard]::SetText($Path)
     [System.Windows.Forms.SendKeys]::SendWait('%d')
-    [System.Windows.Forms.SendKeys]::SendWait('^v')
+    $address=Wait-For 'native folder address edit focused' {
+        $focus=$ae::FocusedElement
+        if ($focus -and $focus.Current.ProcessId -eq $script:process.Id -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { $focus }
+    }
+    $value=Require-Pattern $address ([System.Windows.Automation.ValuePattern]::Pattern)
+    $value.SetValue($Path)
+    $null=Wait-For 'test fixture path entered in native address' { $value.Current.Value.TrimEnd('\') -ieq $Path.TrimEnd('\') }
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    # Confirm the shell actually navigated to the unique test directory before
+    # selecting it. Never accept the default Documents folder by accident.
+    $parentName=Split-Path (Split-Path $Path -Parent) -Leaf
+    $leaf=Split-Path $Path -Leaf
+    $null=Wait-For 'native fixture breadcrumb after navigation' {
+        try {
+            $fresh=Find-NativeDialogTitle 'Choose folders to index'
+            if ($fresh) {
+                ((By-Name $fresh $parentName) -and (By-Name $fresh $leaf)) -or (By-Name $fresh "Address: $Path")
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] { }
+    }
     # Shell navigation rebuilds the provider's element tree. Resolve a new
     # dialog and visible button after Enter instead of reusing a stale root.
     $button=Wait-For 'native Select Folder control after navigation' {

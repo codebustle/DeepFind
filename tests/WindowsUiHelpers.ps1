@@ -86,7 +86,15 @@ function Click-TestControl($Element) {
     $x = [int]($rect.X + $rect.Width / 2); $y = [int]($rect.Y + $rect.Height / 2)
     Assert-TestPointerTarget $x $y
     if (-not [DeepFindTestPointer]::SetCursorPos($x, $y)) { throw 'Could not move test pointer.' }
+    # Allow the UI to receive pointer movement and settle hover/popup placement.
+    Start-Sleep -Milliseconds 120
+    Assert-TestPointerTarget $x $y
+    try {
+        $hit = $ae::FromPoint([System.Windows.Point]::new($x,$y))
+        if ($hit) { Write-Host "Pointer '$($Element.Current.Name)' at ($x,$y); hit '$($hit.Current.Name)' [$($hit.Current.ControlType.ProgrammaticName)]." }
+    } catch [System.Windows.Automation.ElementNotAvailableException] { }
     [DeepFindTestPointer]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
     [DeepFindTestPointer]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 function Select-Combo($Root, [string]$Id, [string]$Label, [int]$KeyboardIndex=-1) {
@@ -102,6 +110,7 @@ function Select-Combo($Root, [string]$Id, [string]$Label, [int]$KeyboardIndex=-1
     $null = Wait-For "combo $Id opens from a real mouse click" {
         $expand.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded
     }
+    if ($KeyboardIndex -lt 0) { Capture-Window $Root ("dropdown-" + $Id) }
     if ($KeyboardIndex -ge 0) {
         Add-Type -AssemblyName System.Windows.Forms
         $keys = '{HOME}' + ('{DOWN}' * $KeyboardIndex) + '{ENTER}'
@@ -111,13 +120,27 @@ function Select-Combo($Root, [string]$Id, [string]$Label, [int]$KeyboardIndex=-1
         }
         return
     }
-    $item = Wait-For "combo option $Label" {
-        $exact = Find-AppControl $Label ([System.Windows.Automation.ControlType]::ListItem)
-        if ($exact -and -not $exact.Current.IsOffscreen) { return $exact }
-        # A content-host peer may expose the visible label instead of the
-        # ListItem label. Restrict fallback to the tested app and visible text.
-        $visible = Find-AppControl $Label ([System.Windows.Automation.ControlType]::Text)
-        if ($visible -and -not $visible.Current.IsOffscreen) { $visible }
+    $item = Wait-For "combo option $Label has an actual hit-tested point" {
+        # The Fluent popup has its own HWND. A UIA peer may be exposed before
+        # popup placement settles or represent an off-popup text node. Confirm
+        # that the item's physical center resolves to the intended label.
+        $root = $ae::RootElement
+        $conditions = @(
+            [System.Windows.Automation.PropertyCondition]::new($ae::NameProperty,$Label),
+            [System.Windows.Automation.PropertyCondition]::new($ae::ProcessIdProperty,$script:process.Id))
+        $candidates=$root.FindAll($scope,[System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]$conditions))
+        foreach ($candidate in $candidates) { try {
+            if ($candidate.Current.IsOffscreen -or $candidate.Current.ControlType -notin @([System.Windows.Automation.ControlType]::ListItem,[System.Windows.Automation.ControlType]::Text)) { continue }
+            $r=$candidate.Current.BoundingRectangle
+            if ($r.Width -le 0 -or $r.Height -le 0) { continue }
+            $point=[System.Windows.Point]::new([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
+            $hit=$ae::FromPoint($point)
+            for ($level=0; $level -lt 4 -and $hit; $level++) {
+                if ($hit.Current.ProcessId -ne $script:process.Id) { break }
+                if ($hit.Current.Name -eq $Label) { return $candidate }
+                $hit=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($hit)
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] { } }
     }
     Click-TestControl $item
     $null = Wait-For "combo $Id closed after selection" {

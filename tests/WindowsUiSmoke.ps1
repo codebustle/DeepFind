@@ -57,7 +57,7 @@ try {
     $null = Wait-For '100 per page' { (Assert-Page 'Page 1 / 1') -and (Read-Settings).PageSize -eq 100 }
     Select-Combo $main PageSize '50' 0
     $null = Wait-For '50 per page' { (Assert-Page 'Page 1 / 2') -and (Read-Settings).PageSize -eq 50 }
-    Select-Combo $main SortBox 'Name — Z to A' 4
+    Select-Combo $main SortBox 'Name — Z to A'
     $null = Wait-For 'name descending renders expected first file' {
         $selected = By-Id $main SortBox
         $result = By-Name (By-Id $main ResultsList) 'document-050.txt'
@@ -100,6 +100,15 @@ try {
     }
     Assert-DarkComboSurface (By-Id $main SortBox)
     Assert-DarkComboSurface (By-Id $main PageSize)
+    Click-TestControl (By-Id $main IndexSettingsButton)
+    $darkSettings = Wait-For 'dark settings window' { Find-AppElement 'Settings' }
+    foreach ($tab in @('Folders','Status','Preferences')) {
+        Click-TestControl (By-Name $darkSettings $tab)
+        $null = Wait-For "dark tab $tab selected" { (Require-Pattern (By-Name $darkSettings $tab) ([System.Windows.Automation.SelectionItemPattern]::Pattern)).Current.IsSelected }
+        Capture-Window $darkSettings ("dark-settings-" + $tab.ToLowerInvariant())
+    }
+    Invoke-Control (By-Name $darkSettings 'Close')
+    $null = Wait-For 'dark settings closed' { -not (Find-AppElement 'Settings') }
     Click-TestControl (By-Id $main ThemeToggle)
     $null = Wait-For 'theme toggled by mouse and persisted' { (Read-Settings).Theme -eq 'Light' }
     Click-TestControl (By-Id $main ThemeToggle)
