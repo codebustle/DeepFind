@@ -1,7 +1,7 @@
 <Window x:Class="DeepFind.App.IndexWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Index settings" Icon="Assets/DeepFind.ico" Width="690" Height="620" MinWidth="440" MinHeight="405"
+        Title="Settings" Icon="Assets/DeepFind.ico" Width="690" Height="620" MinWidth="440" MinHeight="405"
         WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="14"
         Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}">
     <Window.Resources>
@@ -95,7 +95,7 @@
                                             <DataTrigger Binding="{Binding Settings.Paused}" Value="True">
                                                 <Setter Property="Data" Value="M 6,4 L 6,12 M 10,4 L 10,12" />
                                             </DataTrigger>
-                                            <DataTrigger Binding="{Binding IndexMessage}" Value="Index update failed. Retry from Index settings.">
+                                            <DataTrigger Binding="{Binding IndexMessage}" Value="Index update failed. Retry from Settings.">
                                                 <Setter Property="Data" Value="M 8,2 L 15,14 L 1,14 Z M 8,6 L 8,10 M 8,12 L 8,13" />
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding IndexMessage}" Value="">
@@ -109,7 +109,16 @@
                                        AutomationProperties.LiveSetting="Polite" />
                         </DockPanel>
                         <WrapPanel>
-                            <Button Content="Update now" Click="OnUpdate" Style="{StaticResource PrimaryButton}" Margin="0,0,8,4" MinWidth="104" />
+                            <Button Content="Update now" Click="OnUpdate" Margin="0,0,8,4" MinWidth="104">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding HasFolders}" Value="False"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                             <Button x:Name="PauseButton" Content="Pause" Click="OnPause" Margin="0,0,8,4" MinWidth="75">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource SoftButton}">
@@ -169,24 +178,9 @@
                         </Label>
                         <TextBox x:Name="Exclusions" Style="{StaticResource SoftTextBox}" AcceptsReturn="True" MinHeight="51"
                                  MaxHeight="80" Padding="9,4,25,4" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
-                        <Grid Margin="0,12,0,0" x:Name="IntervalsGrid" SizeChanged="OnIntervalsSizeChanged">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                            <StackPanel>
-                                <Label Target="{Binding ElementName=LocalHours}" Style="{StaticResource FieldLabel}">
-                                    <TextBlock Text="Check local folders every (hours)" TextWrapping="Wrap" />
-                                </Label>
-                                <TextBox x:Name="LocalHours" Style="{StaticResource SoftTextBox}" MaxLength="3" />
-                            </StackPanel>
-                            <StackPanel x:Name="NetworkInterval" Grid.Column="1" Margin="16,0,0,0">
-                                <Label Target="{Binding ElementName=NetworkHours}" Style="{StaticResource FieldLabel}">
-                                    <TextBlock Text="Check network folders every (hours)" TextWrapping="Wrap" />
-                                </Label>
-                                <TextBox x:Name="NetworkHours" Style="{StaticResource SoftTextBox}" MaxLength="3" />
-                            </StackPanel>
-                        </Grid>
+                        <TextBlock Text="Index updates are manual. Use Update now in Status to check local or network folders." Style="{StaticResource HelpText}" Margin="0,12,0,0" />
                         <Border Height="1" Background="{DynamicResource Line}" Margin="0,12,0,12" />
-                        <TextBlock Text="Storage &amp; appearance" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                        <TextBlock Text="Storage" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
                         <Label Target="{Binding ElementName=IndexLocation}" Style="{StaticResource FieldLabel}">
                             <TextBlock Text="Index storage parent folder (takes effect on restart)" TextWrapping="Wrap" />
                         </Label>
@@ -196,8 +190,6 @@
                             <TextBox x:Name="IndexLocation" Style="{StaticResource SoftTextBox}" />
                         </DockPanel>
                         <TextBlock x:Name="StorageNote" Style="{StaticResource HelpText}" Margin="0,8,0,8" />
-                        <Label Content="Appearance" Target="{Binding ElementName=ThemeChoice}" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
-                        <ComboBox x:Name="ThemeChoice" Style="{StaticResource SoftComboBox}" AutomationProperties.Name="Appearance" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -212,10 +204,17 @@
                 </Style>
             </TextBlock.Style>
         </TextBlock>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button x:Name="ApplyButton" Content="Apply changes" Click="OnApply" Style="{StaticResource PrimaryButton}"
-                    MinWidth="125" Margin="0,0,8,0" />
-            <Button Content="Close" IsCancel="True" Style="{StaticResource SoftButton}" MinWidth="74" />
-        </StackPanel>
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                <TextBlock x:Name="VersionLabel" FontSize="11" Foreground="{DynamicResource Secondary}" />
+                <TextBlock Text="Developed by Codebustle" FontSize="11" Foreground="{DynamicResource Secondary}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="ApplyButton" Content="Apply changes" Click="OnApply" Style="{StaticResource PrimaryButton}"
+                        MinWidth="125" Margin="0,0,8,0" />
+                <Button Content="Close" IsCancel="True" Style="{StaticResource SoftButton}" MinWidth="74" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

@@ -12,6 +12,7 @@ internal static class Theme
     private static bool highContrast;
     private static Color titleColor;
     private static Color inkColor;
+    public static bool IsDark => dark;
 
     public static void Apply(string choice)
     {

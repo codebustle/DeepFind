@@ -1,7 +1,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="DeepFind" Manufacturer="DeepFind" Version="1.1.0" Language="1033"
+  <Package Name="DeepFind" Manufacturer="Codebustle" Version="1.1.1" Language="1033"
            UpgradeCode="{ED6F0B68-C8E4-4F0A-A37B-C506335BA17A}" Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="A newer version of DeepFind is already installed." />
     <MediaTemplate EmbedCab="yes" />

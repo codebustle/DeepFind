@@ -22,29 +22,13 @@ public partial class IndexWindow : Window
         folders = new(model.Settings.Folders);
         FolderList.ItemsSource = folders;
         MaxSize.Text = model.Settings.MaxMegabytes.ToString();
-        LocalHours.Text = model.Settings.LocalHours.ToString();
-        NetworkHours.Text = model.Settings.NetworkHours.ToString();
         Exclusions.Text = string.Join(Environment.NewLine, model.Settings.Exclusions);
         IncludeOther.IsChecked = model.Settings.IncludeOtherFiles;
         IndexLocation.Text = model.Settings.IndexLocation ?? "";
         StorageNote.Text = $"Current index: {model.IndexDirectory}\nThe index stores copies of extracted text. Clear it before changing storage location to remove the old copies.";
-        ThemeChoice.ItemsSource = new[] { "System", "Light", "Dark" };
-        ThemeChoice.SelectedItem = model.Settings.Theme;
+        VersionLabel.Text = $"DeepFind v{typeof(IndexWindow).Assembly.GetName().Version?.ToString(3)}";
         UpdatePauseButton();
         Closing += (_, e) => e.Cancel = acting;
-    }
-
-    private void OnIntervalsSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (!e.WidthChanged || NetworkInterval is null)
-            return;
-
-        // At narrow window widths the two related interval fields stack vertically.
-        var narrow = e.NewSize.Width < 480;
-        Grid.SetColumn(NetworkInterval, narrow ? 0 : 1);
-        Grid.SetRow(NetworkInterval, narrow ? 1 : 0);
-        IntervalsGrid.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        NetworkInterval.Margin = narrow ? new Thickness(0, 10, 0, 0) : new Thickness(16, 0, 0, 0);
     }
 
     private void UpdatePauseButton() => PauseButton.Content = model.Settings.Paused ? "Resume" : "Pause";
@@ -60,7 +44,7 @@ public partial class IndexWindow : Window
             if (!folders.Contains(path, StringComparer.OrdinalIgnoreCase))
                 folders.Add(path);
         }
-        Feedback.Text = "Apply changes to index the new folders.";
+        Feedback.Text = model.HasFolders ? "Apply changes, then select Update now to index added folders." : "Apply changes to start the initial index.";
     }
 
     private void OnRemoveFolder(object sender, RoutedEventArgs e)
@@ -80,11 +64,9 @@ public partial class IndexWindow : Window
 
     private async void OnApply(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(MaxSize.Text, out var limit) || limit is < 1 or > 1024 ||
-            !int.TryParse(LocalHours.Text, out var local) || local is < 1 or > 720 ||
-            !int.TryParse(NetworkHours.Text, out var network) || network is < 1 or > 720)
+        if (!int.TryParse(MaxSize.Text, out var limit) || limit is < 1 or > 1024)
         {
-            Feedback.Text = "Enter a file size from 1–1024 MB and check intervals from 1–720 hours.";
+            Feedback.Text = "Enter a file size from 1–1024 MB.";
             return;
         }
 
@@ -100,9 +82,6 @@ public partial class IndexWindow : Window
             Folders = folders.ToArray(),
             MaxMegabytes = limit,
             IncludeOtherFiles = IncludeOther.IsChecked == true,
-            LocalHours = local,
-            NetworkHours = network,
-            Theme = ThemeChoice.SelectedItem as string ?? "System",
             IndexLocation = directory.Length == 0 ? null : directory,
             Exclusions = Exclusions.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         };

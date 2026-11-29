@@ -53,6 +53,15 @@ function Invoke-Control($Element) {
     if (-not $Element) { throw 'Missing required control.' }
     $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
+function Request-ManualUpdate {
+    Invoke-Control (By-Id $script:main IndexSettingsButton)
+    $dialog=Wait-For 'Settings window' { App-Control 'Settings' ([System.Windows.Automation.ControlType]::Window) }
+    $tab=By-Name $dialog 'Status'
+    $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Invoke-Control (By-Name $dialog 'Update now')
+    Invoke-Control (By-Name $dialog 'Close')
+    $null=Wait-For 'Settings closed' { -not (App-Control 'Settings' ([System.Windows.Automation.ControlType]::Window)) }
+}
 function Set-Query([string]$Query) {
     (By-Id $script:main SearchBox).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Query)
 }
@@ -121,7 +130,12 @@ try {
     Write-Host "After forced stop: files=$($after.count), journal=$($after.requested)/$($after.completed)."
     Start-App
     Wait-Main
-    $complete=Wait-For 'restart reconciles all 10001 fixtures and closes journal' {
+    $null=Wait-For 'pending work displayed without resuming' { By-Name $main 'Index update pending · Update now to continue' }
+    Start-Sleep -Seconds 4
+    $still=Read-Tracking
+    if ($still.requested -ne $after.requested -or $still.completed -ne $after.completed -or $still.count -ne $after.count) { throw 'Restart altered pending scan without an explicit request.' }
+    Request-ManualUpdate
+    $complete=Wait-For 'manual continuation reconciles all 10001 fixtures and closes journal' {
         $snapshot=Read-Tracking
         if ($snapshot -and $snapshot.count -eq 10001 -and $snapshot.requested -eq $snapshot.completed -and
             (By-Name $main 'Index up to date')) { $snapshot }
@@ -163,7 +177,12 @@ try {
     Close-App
     Start-App
     Wait-Main
-    $null=Wait-For 'clean restart completes metadata-only check' {
+    $null=Wait-For 'clean restart loads saved index without checks' { By-Name $main 'Saved index ready · Update now when needed' }
+    Start-Sleep -Seconds 4
+    $idle=Read-Tracking
+    if ($idle.requested -ne $complete.requested -or $idle.completed -ne $complete.completed -or @(Find-CompletionLines).Count -ne $restartBefore) { throw 'Clean restart began an unrequested check.' }
+    Request-ManualUpdate
+    $null=Wait-For 'explicit metadata-only check' {
         $snapshot=Read-Tracking
         $lines=@(Find-CompletionLines)
         $snapshot -and $snapshot.count -eq 10001 -and $snapshot.requested -eq $snapshot.completed -and
@@ -171,7 +190,7 @@ try {
             $lines[-1] -match 'Index reconciliation completed: 10001 checked, 0 new or changed, 0 notices' -and
             (By-Name $main 'Index up to date')
     } 180
-    Write-Host 'Real interrupted scan recovery, 10001 matches, deep page, last boundary, rapid query and clean-restart zero new/changed accounting passed.'
+    Write-Host 'Interrupted and clean restarts remained idle; manual continuation, 10001 matches, deep paging and explicit incremental checking passed.'
     Capture $main 'recovery-clean-restart'
     Close-App
     if (@(Get-ChildItem -LiteralPath $source -Filter 'bulk-*.txt' -File).Count -ne 10001) { throw 'Source files changed.' }

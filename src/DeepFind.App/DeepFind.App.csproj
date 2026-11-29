@@ -4,6 +4,7 @@
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <OutputType>WinExe</OutputType>
+    <Version>1.1.1</Version>
     <ApplicationIcon>Assets/DeepFind.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

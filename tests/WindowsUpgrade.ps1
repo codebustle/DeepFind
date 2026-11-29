@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$PreviousMsi,
-    [Parameter(Mandatory=$true)][string]$CandidateMsi
+    [Parameter(Mandatory=$true)][string]$CandidateMsi,
+    [string]$PreviousExpected = '1 result'
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) {
@@ -68,7 +69,7 @@ Invoke-Msi /i $PreviousMsi 'v2-install'
 try {
     New-Item -ItemType Directory -Path $data -Force | Out-Null
     @{Folders=@($source); IndexLocation=$customParent; Theme='Dark'} | ConvertTo-Json | Set-Content $settingsFile -Encoding UTF8
-    Inspect-App '1 result'
+    Inspect-App $PreviousExpected
     $index = Join-Path $customParent 'DeepFind.Index'
     if (-not (Test-Path (Join-Path $index 'tracking.db'))) { throw 'V2 failed to create the custom index.' }
     $hash = (Get-FileHash $settingsFile).Hash
@@ -89,7 +90,7 @@ try {
         }
     }
     Write-Host "Windows Installer product registrations: $($installed | ConvertTo-Json -Compress)"
-    if ($installed.Count -ne 1 -or [version]$installed[0].Version -ne [version]'1.1.0') { throw 'Upgrade did not leave exactly one V3 MSI registration.' }
+    if ($installed.Count -ne 1 -or [version]$installed[0].Version -ne [version]'1.1.1') { throw 'Upgrade did not leave exactly one V3 MSI registration.' }
     Assert-StartLink
     Inspect-App 'Page 1 / 1'
     Invoke-Msi /fa $CandidateMsi 'repair'

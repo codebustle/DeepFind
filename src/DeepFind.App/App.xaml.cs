@@ -51,7 +51,9 @@ public partial class App : Application
                 var search = Path.Combine(directory, "Search");
                 if (Directory.Exists(search))
                     Directory.Delete(search, recursive: true);
-                model = new(store, settings with { Paused = false }, directory);
+                settings = settings with { Paused = false };
+                store.Save(settings);
+                model = new(store, settings, directory, rebuildOnStart: true);
             }
             MainWindow = new MainWindow(model);
             MainWindow.Show();

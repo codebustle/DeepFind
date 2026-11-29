@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Windows.Threading;
 using DeepFind.Core;
 using DeepFind.Indexing;
 using DeepFind.Infrastructure;
@@ -16,18 +15,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly LuceneSearchIndex index;
     private readonly TrackingStore tracking;
     private readonly IndexCoordinator coordinator;
-    private readonly DispatcherTimer timer;
-    private readonly List<FileSystemWatcher> watchers = [];
-    private readonly Dictionary<string, DateTime> lastScan = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource closing = new();
     private CancellationTokenSource? scanCancellation;
     private CancellationTokenSource? searchCancellation;
     private Task? scanTask;
     private Task? searchTask;
     private IReadOnlyDictionary<string, FileState> states = new Dictionary<string, FileState>();
-    private long changedAt;
-    private DateTime retryAfter;
-    private bool managing;
+    private readonly bool rebuildOnStart;
     private string query = "";
     private FileFilter filter;
     private SortOrder sort;
@@ -38,17 +32,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private int page = 1;
     private bool searching;
 
-    public MainViewModel(SettingsStore store, Settings settings, string indexDirectory)
+    public MainViewModel(SettingsStore store, Settings settings, string indexDirectory, bool rebuildOnStart = false)
     {
         this.store = store;
+        this.rebuildOnStart = rebuildOnStart;
         Settings = settings with { PageSize = PageSizes.Contains(settings.PageSize) ? settings.PageSize : 250 };
         IndexDirectory = indexDirectory;
         tracking = new(indexDirectory);
         index = new(Path.Combine(indexDirectory, "Search"));
         coordinator = new(index, tracking);
         states = tracking.Load();
-        timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
-        timer.Tick += Tick;
     }
 
     public Settings Settings { get; private set; }
@@ -82,6 +75,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public void RestoreView() => SavePresentation(Settings with
     { ShowPath = true, ShowLocation = true, ShowExcerpt = true, ShowModified = true });
+
+    public bool SetTheme(string theme) => SavePresentation(Settings with { Theme = theme });
 
     private bool SavePresentation(Settings settings)
     {
@@ -135,13 +130,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public async Task StartAsync()
     {
-        IndexMessage = Settings.Paused ? "Index paused" : HasFolders ? "Checking indexed folders" : "";
-        RefreshWatchers();
-        timer.Start();
+        // Startup opens the saved index; never resume a previous source scan implicitly.
+        // Only a genuinely new index receives its initial scan automatically.
+        IndexMessage = IdleIndexMessage();
         QueueSearch(delay: false);
-        // A no-folder launch only prunes stale records from an interrupted settings change.
-        await RunIndexAsync(pruneOnly: Settings.Paused || !HasFolders);
+        if (HasFolders && !Settings.Paused && (rebuildOnStart || !tracking.HasStartedScan()))
+            await RunIndexAsync();
     }
+
+    private string IdleIndexMessage() => Settings.Paused ? "Index paused" : !HasFolders ? ""
+        : tracking.HasPendingScan() ? "Index update pending · Update now to continue"
+        : "Saved index ready · Update now when needed";
 
     public void QueueSearch(bool delay, int? requestedPage = null)
     {
@@ -215,64 +214,47 @@ public sealed class MainViewModel : INotifyPropertyChanged
             Settings.IncludeOtherFiles != settings.IncludeOtherFiles;
         if (!requiresScan)
         {
-            var scheduleChanged = Settings.LocalHours != settings.LocalHours || Settings.NetworkHours != settings.NetworkHours;
             store.Save(settings);
             Settings = settings;
             Changed(nameof(Settings));
-            if (scheduleChanged) lastScan.Clear();
             return;
         }
-        managing = true;
-        try
-        {
-            await StopScanAsync();
-            store.Save(settings);
-            Settings = settings;
-            lastScan.Clear();
-            RefreshWatchers();
-            Changed(nameof(Settings));
-            Changed(nameof(HasFolders));
-            await RunIndexAsync(pruneOnly: true, surfaceErrors: true);
-        }
-        finally { managing = false; }
-        if (!Settings.Paused)
+        var firstFolders = !HasFolders && settings.Folders.Length > 0;
+        await StopScanAsync();
+        store.Save(settings);
+        Settings = settings;
+        if (HasFolders) tracking.RequestScan();
+        Changed(nameof(Settings));
+        Changed(nameof(HasFolders));
+        await RunIndexAsync(pruneOnly: true, surfaceErrors: true);
+        if (firstFolders && !Settings.Paused)
             _ = RunIndexAsync();
     }
 
     public async Task SetPausedAsync(bool paused)
     {
-        managing = true;
-        try
+        var settings = Settings with { Paused = paused };
+        store.Save(settings);
+        Settings = settings;
+        Changed(nameof(Settings));
+        if (paused)
         {
-            var settings = Settings with { Paused = paused };
-            store.Save(settings);
-            Settings = settings;
-            Changed(nameof(Settings));
-            if (paused)
-            {
-                await StopScanAsync();
-                IndexMessage = "Index paused";
-            }
+            await StopScanAsync();
+            IndexMessage = "Index paused";
         }
-        finally { managing = false; }
         if (!paused)
             _ = RunIndexAsync();
     }
 
     public async Task ResetIndexAsync(bool rebuild)
     {
-        managing = true;
-        try
-        {
-            await StopScanAsync();
-            await coordinator.ClearAsync(closing.Token);
-            states = tracking.Load();
-            Changed(nameof(Issues));
-            QueueSearch(delay: false);
-            if (!rebuild)
-                await SetPausedAsync(true);
-        }
-        finally { managing = false; }
+        await StopScanAsync();
+        await coordinator.ClearAsync(closing.Token);
+        states = tracking.Load();
+        Changed(nameof(Issues));
+        QueueSearch(delay: false);
+        if (!rebuild)
+            await SetPausedAsync(true);
         if (rebuild)
         {
             if (Settings.Paused)
@@ -284,17 +266,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public Task UpdateAsync(string? retryPath = null) => RunIndexAsync(retryPath: retryPath);
 
-    private Task RunIndexAsync(bool pruneOnly = false, IReadOnlyCollection<string>? roots = null, string? retryPath = null,
+    private Task RunIndexAsync(bool pruneOnly = false, string? retryPath = null,
         bool surfaceErrors = false)
     {
         if (closing.IsCancellationRequested || Busy || (!pruneOnly && Settings.Paused))
             return Task.CompletedTask;
         scanCancellation = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-        scanTask = ScanAsync(pruneOnly, roots, retryPath, scanCancellation, surfaceErrors);
+        scanTask = ScanAsync(pruneOnly, retryPath, scanCancellation, surfaceErrors);
         return scanTask;
     }
 
-    private async Task ScanAsync(bool pruneOnly, IReadOnlyCollection<string>? roots, string? retryPath,
+    private async Task ScanAsync(bool pruneOnly, string? retryPath,
         CancellationTokenSource owner, bool surfaceErrors)
     {
         await Task.Yield();
@@ -315,8 +297,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
             {
                 IndexMessage = !HasFolders ? "" : await Task.Run(tracking.HasPendingScan, token)
                     ? "Resuming pending index update" : "Checking indexed folders";
-                if (roots is null)
-                    Interlocked.Exchange(ref changedAt, 0);
                 var progress = new Progress<IndexProgress>(value =>
                 {
                     if (!ReferenceEquals(scanCancellation, owner)) return;
@@ -328,17 +308,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
                         Log.Information("Index reconciliation completed: {Checked} checked, {Updated} new or changed, {Notices} notices",
                             value.Processed, value.Updated, value.Errors);
                 });
-                await coordinator.ReconcileAsync(effective, progress, token, roots, retryPath);
-                foreach (var root in roots ?? Settings.Folders)
-                    lastScan[root] = DateTime.UtcNow;
-                RefreshWatchers();
+                await coordinator.ReconcileAsync(effective, progress, token, retryPath: retryPath);
             }
 
             states = await Task.Run(tracking.Load, token);
             Changed(nameof(Issues));
             var issues = states.Values.Count(state => state.Issue is not null);
             var unavailable = states.Values.Count(state => state.Unavailable);
-            IndexMessage = Settings.Paused ? "Index paused" : !HasFolders ? "" : issues == 0
+            IndexMessage = pruneOnly ? IdleIndexMessage() : Settings.Paused ? "Index paused" : !HasFolders ? "" : issues == 0
                 ? "Index up to date" : unavailable > 0
                     ? $"Source unavailable · {issues:N0} file notices" : $"Index updated · {issues:N0} file notices";
         }
@@ -346,8 +323,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (Exception error)
         {
             Log.Error("Index update failed with {ErrorType}", error.GetType().Name);
-            retryAfter = DateTime.UtcNow.AddSeconds(30);
-            IndexMessage = "Index update failed. Retry from Index settings.";
+            IndexMessage = "Index update failed. Retry from Settings.";
             if (surfaceErrors)
                 throw;
         }
@@ -368,87 +344,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
             await task;
     }
 
-    private void Tick(object? sender, EventArgs args)
-    {
-        if (Busy || managing || Settings.Paused || !HasFolders)
-            return;
-        var now = DateTime.UtcNow;
-        if (now < retryAfter)
-            return;
-        var change = Interlocked.Read(ref changedAt);
-        if (change != 0 && now.Ticks - change > TimeSpan.FromSeconds(2).Ticks)
-        {
-            _ = RunIndexAsync();
-            return;
-        }
-        var due = Settings.Folders.Where(root => !lastScan.TryGetValue(root, out var checkedAt) ||
-            now - checkedAt >= TimeSpan.FromHours(IsNetwork(root) ? Settings.NetworkHours : Settings.LocalHours)).ToArray();
-        if (due.Length > 0)
-            _ = RunIndexAsync(roots: due);
-    }
-
-    private void RefreshWatchers()
-    {
-        foreach (var watcher in watchers)
-            watcher.Dispose();
-        watchers.Clear();
-        foreach (var root in Settings.Folders)
-        {
-            FileSystemWatcher? watcher = null;
-            try
-            {
-                watcher = new(root)
-                {
-                    IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
-                };
-                watcher.Changed += (_, e) => MarkChange(e.FullPath);
-                watcher.Created += (_, e) => MarkChange(e.FullPath);
-                watcher.Deleted += (_, e) => MarkChange(e.FullPath);
-                watcher.Renamed += (_, e) => { MarkChange(e.OldFullPath); MarkChange(e.FullPath); };
-                watcher.Error += (_, _) => RequestWatcherScan();
-                watcher.EnableRaisingEvents = true;
-                watchers.Add(watcher);
-            }
-            catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
-            {
-                watcher?.Dispose(); // Periodic reconciliation retries unavailable watchers.
-            }
-        }
-    }
-
-    private void MarkChange(string path)
-    {
-        if (!Paths.IsWithin(path, store.DataDirectory) && !Paths.IsWithin(path, IndexDirectory))
-            RequestWatcherScan();
-    }
-
-    private void RequestWatcherScan()
-    {
-        // Coalesce each watcher burst into one durable reconciliation request.
-        if (Interlocked.Exchange(ref changedAt, DateTime.UtcNow.Ticks) != 0)
-            return;
-        try { tracking.RequestScan(); }
-        catch (Exception error)
-        {
-            Log.Warning("Could not journal a folder change with {ErrorType}", error.GetType().Name);
-        }
-    }
-
-    private static bool IsNetwork(string path)
-    {
-        if (path.StartsWith(@"\\", StringComparison.Ordinal))
-            return true;
-        try { return new DriveInfo(Path.GetPathRoot(path)!).DriveType == DriveType.Network; }
-        catch (IOException) { return false; }
-    }
-
     public async Task CloseAsync()
     {
         closing.Cancel();
-        timer.Stop();
-        foreach (var watcher in watchers)
-            watcher.Dispose();
         await StopScanAsync();
         if (searchTask is { } current)
             await current;

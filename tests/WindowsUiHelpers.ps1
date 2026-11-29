@@ -98,10 +98,12 @@ function Select-Combo($Root, [string]$Id, [string]$Label, [int]$KeyboardIndex=-1
     }
     Write-Host "Selecting $Id option '$Label'."
     $expand = Require-Pattern $combo ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    Click-TestControl $combo
+    $null = Wait-For "combo $Id opens from a real mouse click" {
+        $expand.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded
+    }
     if ($KeyboardIndex -ge 0) {
         Add-Type -AssemblyName System.Windows.Forms
-        $combo.SetFocus()
-        $expand.Expand()
         $keys = '{HOME}' + ('{DOWN}' * $KeyboardIndex) + '{ENTER}'
         [System.Windows.Forms.SendKeys]::SendWait($keys)
         $null = Wait-For "combo $Id closed after keyboard selection" {
@@ -109,23 +111,15 @@ function Select-Combo($Root, [string]$Id, [string]$Label, [int]$KeyboardIndex=-1
         }
         return
     }
-    $expand.Expand()
     $item = Wait-For "combo option $Label" {
         $exact = Find-AppControl $Label ([System.Windows.Automation.ControlType]::ListItem)
-        if ($exact) { return $exact }
+        if ($exact -and -not $exact.Current.IsOffscreen) { return $exact }
         # A content-host peer may expose the visible label instead of the
         # ListItem label. Restrict fallback to the tested app and visible text.
         $visible = Find-AppControl $Label ([System.Windows.Automation.ControlType]::Text)
         if ($visible -and -not $visible.Current.IsOffscreen) { $visible }
     }
-    $selection = $null
-    if ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
-        $selection.Select()
-    } else {
-        # WPF popup's rendered container may expose only synchronized input.
-        # Exercise the actual visible item with the runner's pointer in that case.
-        Click-TestControl $item
-    }
+    Click-TestControl $item
     $null = Wait-For "combo $Id closed after selection" {
         $expand.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Collapsed
     }

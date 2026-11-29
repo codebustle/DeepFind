@@ -22,6 +22,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Theme.AttachWindow(this);
         DataContext = model;
+        UpdateThemeButton();
         model.PropertyChanged += OnModelChanged;
         SystemEvents.UserPreferenceChanged += OnPreferencesChanged;
     }
@@ -39,6 +40,32 @@ public partial class MainWindow : Window
         new(SortOrder.PathDescending, "Path — Z to A")
     ];
     public int[] PageSizes => MainViewModel.PageSizes;
+
+    private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (HeaderActions is null || !e.WidthChanged) return;
+        var narrow = e.NewSize.Width < 850;
+        Grid.SetColumn(HeaderActions, narrow ? 0 : 1);
+        Grid.SetRow(HeaderActions, narrow ? 1 : 0);
+        HeaderToolbar.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : GridLength.Auto;
+    }
+
+    private void UpdateThemeButton()
+    {
+        var next = Theme.IsDark ? "Light" : "Dark";
+        ThemeToggle.Content = $"{next} mode";
+        ThemeToggle.ToolTip = $"Switch to {next.ToLowerInvariant()} theme";
+        System.Windows.Automation.AutomationProperties.SetName(ThemeToggle, $"Switch to {next.ToLowerInvariant()} theme");
+    }
+
+    private void OnToggleTheme(object sender, RoutedEventArgs e)
+    {
+        if (model.SetTheme(Theme.IsDark ? "Light" : "Dark"))
+        {
+            Theme.Apply(model.Settings.Theme);
+            UpdateThemeButton();
+        }
+    }
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -71,7 +98,7 @@ public partial class MainWindow : Window
     }
 
     private void OnPreferencesChanged(object sender, UserPreferenceChangedEventArgs e) =>
-        Dispatcher.InvokeAsync(() => Theme.Apply(model.Settings.Theme));
+        Dispatcher.InvokeAsync(() => { Theme.Apply(model.Settings.Theme); UpdateThemeButton(); });
 
     private void OnClearSearch(object sender, RoutedEventArgs e)
     {

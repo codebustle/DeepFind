@@ -25,6 +25,23 @@ public sealed class Workflows : IDisposable
     private LuceneSearchIndex OpenIndex() => new(Path.Combine(Data, "Search"));
 
     [Fact]
+    public void FirstScanDistinguishesNewCompletedAndInterruptedIndexes()
+    {
+        var tracking = new TrackingStore(Data);
+        Assert.False(tracking.HasStartedScan());
+        Assert.False(tracking.HasPendingScan());
+        var (generation, pending) = tracking.BeginScan();
+        Assert.False(pending);
+        var reopened = new TrackingStore(Data);
+        Assert.True(reopened.HasStartedScan());
+        Assert.True(reopened.HasPendingScan());
+        reopened.CompleteScan(generation);
+        reopened = new TrackingStore(Data);
+        Assert.True(reopened.HasStartedScan()); // Even a genuinely empty completed scan is not new.
+        Assert.False(reopened.HasPendingScan());
+    }
+
+    [Fact]
     public async Task EightFormatsAreSearchableAfterRestartWithLocationReferences()
     {
         Directory.CreateDirectory(Source);

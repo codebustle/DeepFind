@@ -61,7 +61,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center"
                                Foreground="{DynamicResource Ink}" />
-                    <Grid Grid.Column="1">
+                    <Grid Grid.Column="1" Margin="3,0,2,0">
                         <TextBox x:Name="SearchBox" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" MaxLength="512"
                                  Style="{StaticResource SearchTextBox}" AutomationProperties.Name="Search files"
                                  AutomationProperties.AutomationId="SearchBox" ToolTip="Search file names, paths and document text" />
@@ -71,9 +71,13 @@
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding Text, ElementName=SearchBox}" Value="" />
+                                                <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=SearchBox}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
                                             <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
+                                        </MultiDataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </TextBlock.Style>
@@ -98,18 +102,24 @@
             </Border>
         </Grid>
         <Border Grid.Row="1" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Line}" Padding="0,10,0,4">
-            <WrapPanel>
+            <Grid x:Name="HeaderToolbar" SizeChanged="OnToolbarSizeChanged">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <WrapPanel>
                 <RadioButton x:Name="AllFilter" Content="All files" GroupName="Types" Tag="All" IsChecked="True"
                              Checked="OnFilter" Style="{StaticResource FilterButton}" MinWidth="78" />
                 <RadioButton Content="Documents" GroupName="Types" Tag="Documents" Checked="OnFilter" Style="{StaticResource FilterButton}" MinWidth="94" />
                 <RadioButton Content="PDF" GroupName="Types" Tag="Pdf" Checked="OnFilter" Style="{StaticResource FilterButton}" MinWidth="48" />
                 <RadioButton Content="Excel" GroupName="Types" Tag="Excel" Checked="OnFilter" Style="{StaticResource FilterButton}" MinWidth="57" />
-                <ComboBox x:Name="SortBox" MinWidth="119" Margin="8,0,0,4" VerticalAlignment="Center"
+                <ComboBox x:Name="SortBox" Width="170" Margin="4,0,4,4" VerticalAlignment="Center"
                           Style="{StaticResource SoftComboBox}" ItemsSource="{Binding SortOptions, RelativeSource={RelativeSource AncestorType=Window}}"
                           SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding Sort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                           AutomationProperties.Name="Sort results" AutomationProperties.AutomationId="SortBox" />
-                <Button Content="View ▾" Click="OnView" Style="{StaticResource SoftButton}" Margin="4,0,0,4"
+                <Button Click="OnView" Style="{StaticResource SoftButton}" Margin="0,0,4,4"
                         AutomationProperties.Name="Result view options" AutomationProperties.AutomationId="ViewOptions">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="View" VerticalAlignment="Center" />
+                        <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Ink}" StrokeThickness="1.2" VerticalAlignment="Center" Margin="9,0,0,0" />
+                    </StackPanel>
                     <Button.ContextMenu>
                         <ContextMenu Style="{StaticResource SoftContextMenu}" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                             <MenuItem Style="{StaticResource SoftMenuItem}" Header="File path" IsCheckable="True" IsChecked="{Binding ShowPath, Mode=TwoWay}" StaysOpenOnClick="True" />
@@ -121,16 +131,23 @@
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
-            </WrapPanel>
+                </WrapPanel>
+                <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                    <Button x:Name="ThemeToggle" Click="OnToggleTheme" Style="{StaticResource SoftButton}" MinWidth="90"
+                            Margin="4,0,4,4" AutomationProperties.AutomationId="ThemeToggle" />
+                    <Button Content="Settings" Click="OnSettings" Style="{StaticResource SoftButton}" MinWidth="82"
+                            Margin="0,0,0,4" AutomationProperties.AutomationId="IndexSettingsButton" />
+                </StackPanel>
+            </Grid>
         </Border>
         <WrapPanel Grid.Row="2" Margin="0,5,0,7">
-            <TextBlock Text="{Binding ResultCount}" AutomationProperties.AutomationId="ResultCount" Margin="0,0,12,4" VerticalAlignment="Center"
+            <TextBlock Text="{Binding ResultCount}" Width="192" TextTrimming="CharacterEllipsis" ToolTip="{Binding ResultCount}" AutomationProperties.AutomationId="ResultCount" Margin="0,0,12,4" VerticalAlignment="Center"
                        FontSize="12" Foreground="{DynamicResource Secondary}" AutomationProperties.LiveSetting="Polite" />
             <Button Content="|‹" Click="OnFirstPage" IsEnabled="{Binding CanPrevious}" Style="{StaticResource SoftButton}"
                     Margin="0,0,4,4" AutomationProperties.Name="First page" AutomationProperties.AutomationId="FirstPage" />
             <Button Content="‹" Click="OnPreviousPage" IsEnabled="{Binding CanPrevious}" Style="{StaticResource SoftButton}"
                     Margin="0,0,4,4" AutomationProperties.Name="Previous page" AutomationProperties.AutomationId="PreviousPage" />
-            <TextBlock Text="{Binding PageLabel}" AutomationProperties.AutomationId="PageLabel" VerticalAlignment="Center" Margin="2,0,6,4" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Text="{Binding PageLabel}" Width="116" TextTrimming="CharacterEllipsis" ToolTip="{Binding PageLabel}" AutomationProperties.AutomationId="PageLabel" VerticalAlignment="Center" Margin="2,0,6,4" AutomationProperties.LiveSetting="Polite" />
             <Button Content="›" Click="OnNextPage" IsEnabled="{Binding CanNext}" Style="{StaticResource SoftButton}"
                     Margin="0,0,4,4" AutomationProperties.Name="Next page" AutomationProperties.AutomationId="NextPage" />
             <Button Content="›|" Click="OnLastPage" IsEnabled="{Binding CanNext}" Style="{StaticResource SoftButton}"
@@ -267,8 +284,6 @@
         </Grid>
         <Border Grid.Row="4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Margin="0,4,0,0" Padding="0,7,0,0">
             <DockPanel LastChildFill="True">
-                <Button DockPanel.Dock="Right" Content="Index settings" Click="OnSettings" MinWidth="121"
-                        Margin="10,0,0,0" Style="{StaticResource SoftButton}" AutomationProperties.AutomationId="IndexSettingsButton" />
                 <TextBlock Text="{Binding IndexMessage}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                            FontSize="12" Foreground="{DynamicResource Secondary}" AutomationProperties.LiveSetting="Polite" />
             </DockPanel>

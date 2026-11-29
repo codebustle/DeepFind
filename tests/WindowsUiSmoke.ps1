@@ -38,9 +38,12 @@ try {
     if (By-Name $main 'Run search') { throw 'Redundant Search button still exists.' }
     $next = By-Id $main NextPage
     $null = Wait-For 'Next enabled' { $next.Current.IsEnabled }
-    Invoke-Control $next
+    $beforePageSize = (By-Id $main PageSize).Current.BoundingRectangle
+    Click-TestControl $next
     $null = Wait-For 'Second page' { Assert-Page 'Page 2 / 2' }
     $null = Wait-For 'Next disabled on last page' { -not (By-Id $main NextPage).Current.IsEnabled }
+    $afterPageSize = (By-Id $main PageSize).Current.BoundingRectangle
+    if ([Math]::Abs($beforePageSize.X - $afterPageSize.X) -gt 1 -or [Math]::Abs($beforePageSize.Y - $afterPageSize.Y) -gt 1) { throw 'Pagination moved after changing pages.' }
     Invoke-Control (By-Id $main FirstPage)
     $null = Wait-For 'First page' { Assert-Page 'Page 1 / 2' }
     $null = Wait-For 'Previous disabled' { -not (By-Id $main PreviousPage).Current.IsEnabled }
@@ -50,7 +53,7 @@ try {
     $null = Wait-For 'no match' { (Assert-Page 'Page 0 / 0') -and (By-Name $main 'No matching files.') }
     Invoke-Control (By-Id $main ClearQueryButton)
     $null = Wait-For 'clear restores result pages' { Assert-Page 'Page 1 / 2' }
-    Select-Combo $main PageSize '100' 1
+    Select-Combo $main PageSize '100'
     $null = Wait-For '100 per page' { (Assert-Page 'Page 1 / 1') -and (Read-Settings).PageSize -eq 100 }
     Select-Combo $main PageSize '50' 0
     $null = Wait-For '50 per page' { (Assert-Page 'Page 1 / 2') -and (Read-Settings).PageSize -eq 50 }
@@ -76,12 +79,18 @@ try {
     Invoke-Control $restore
     $null = Wait-For 'view defaults restored' { $s = Read-Settings; $s.ShowPath -and $s.ShowLocation -and $s.ShowExcerpt -and $s.ShowModified }
     Capture-Window $main 'dark-results'
+    Click-TestControl (By-Id $main ThemeToggle)
+    $null = Wait-For 'theme toggled by mouse and persisted' { (Read-Settings).Theme -eq 'Light' }
+    Click-TestControl (By-Id $main ThemeToggle)
+    $null = Wait-For 'dark theme toggled back' { (Read-Settings).Theme -eq 'Dark' }
+    Click-TestControl (By-Id $main ThemeToggle)
+    $null = Wait-For 'light theme restored' { (Read-Settings).Theme -eq 'Light' }
     # UI Automation opens the settings dialog and exercises every tab.
-    Invoke-Control (By-Id $main IndexSettingsButton)
-    $settings = Wait-For 'Index settings dialog' { Find-AppElement 'Index settings' }
+    Click-TestControl (By-Id $main IndexSettingsButton)
+    $settings = Wait-For 'Index settings dialog' { Find-AppElement 'Settings' }
     foreach ($tab in @('Status','Preferences','Folders')) {
         $item = Wait-For "settings tab $tab" { By-Name $settings $tab }
-        Select-Tab $item
+        Click-TestControl $item
         $null = Wait-For "$tab selected" {
             $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected
         }
@@ -90,12 +99,13 @@ try {
     $null = Wait-For 'Preferences input' { By-Id $settings MaxSize }
     Set-Text (By-Id $settings MaxSize) '0'
     Invoke-Control (By-Name $settings 'Apply changes')
-    $null = Wait-For 'invalid maximum size shows feedback' { By-Name $settings 'Enter a file size from 1–1024 MB and check intervals from 1–720 hours.' }
+    $null = Wait-For 'invalid maximum size shows feedback' { By-Name $settings 'Enter a file size from 1–1024 MB.' }
     Set-Text (By-Id $settings MaxSize) '100'
-    Select-Combo $settings ThemeChoice 'Light'
     Invoke-Control (By-Name $settings 'Apply changes')
     $null = Wait-For 'theme persisted' { (Read-Settings).Theme -eq 'Light' }
     Capture-Window $settings 'light-preferences'
+    if (-not (By-Name $settings 'Developed by Codebustle') -or -not (By-Name $settings 'DeepFind v1.1.1')) { throw 'Settings credits/version missing.' }
+    if (By-Id $settings ThemeChoice) { throw 'Theme switch remains in settings.' }
     Select-Tab (By-Name $settings 'Status')
     Invoke-Control (By-Name $settings 'Pause')
     $null = Wait-For 'pause persisted' { (Read-Settings).Paused -eq $true }
@@ -110,7 +120,7 @@ try {
     $null = Wait-For 'confirmation dismissed' { -not (Find-AppControl 'No' ([System.Windows.Automation.ControlType]::Button)) }
     if ((Read-Settings).Paused) { throw 'Declining Clear unexpectedly paused indexing.' }
     Invoke-Control (By-Name $settings 'Close')
-    $null = Wait-For 'settings dialog closes' { -not (Find-AppElement 'Index settings') }
+    $null = Wait-For 'settings dialog closes' { -not (Find-AppElement 'Settings') }
     $null = Wait-For 'declined Clear retains result set' { Assert-Page 'Page 1 / 2' }
     Capture-Window $main 'light-results'
     Write-Host 'UI smoke: live search, paging boundaries and sizes, name sorting, View flags and restore, settings tabs, invalid input, theme, pause/resume and cancelled Clear passed.'
@@ -139,27 +149,42 @@ try {
     $null = Wait-For 'preview closes' { -not (Find-AppElement 'document-050.txt') }
     Write-Host 'Installed keyboard selection, clipboard path and file preview passed.'
 
-    # Exercise real local watcher notifications, not manually requested updates.
+    # Check that real local changes are not scanned until the user requests them.
+    function Update-FromMain {
+        Click-TestControl (By-Id $main IndexSettingsButton)
+        $dialog = Wait-For 'Settings for manual update' { Find-AppElement 'Settings' }
+        Click-TestControl (By-Name $dialog 'Status')
+        Click-TestControl (By-Name $dialog 'Update now')
+        Invoke-Control (By-Name $dialog 'Close')
+        $null = Wait-For 'Settings closed after update' { -not (Find-AppElement 'Settings') }
+        $null = Wait-For 'manual update completed' { By-Name $main 'Index up to date' } 90
+    }
     $watchPath = Join-Path $fixture 'watcher-added.txt'
     $renamedPath = Join-Path $fixture 'watcher-renamed.txt'
     Set-Text (By-Id $main SearchBox) 'watcherfirstword'
     $null = Wait-For 'watcher fixture initially absent' { Assert-Page 'Page 0 / 0' }
     Set-Content -LiteralPath $watchPath 'watcherfirstword'
+    Start-Sleep -Seconds 4
+    if (-not (Assert-Page 'Page 0 / 0')) { throw 'Unrequested local source update.' }
+    Update-FromMain
     $null = Wait-For 'watcher detects creation' { (Assert-Page 'Page 1 / 1') -and (By-Name $main 'watcher-added.txt') } 60
     Set-Content -LiteralPath $watchPath 'watchersecondword'
+    Update-FromMain
     $null = Wait-For 'watcher removes old content' { Assert-Page 'Page 0 / 0' } 60
     Set-Text (By-Id $main SearchBox) 'watchersecondword'
     $null = Wait-For 'watcher indexes changed content' { (Assert-Page 'Page 1 / 1') -and (By-Name $main 'watcher-added.txt') }
     Rename-Item -LiteralPath $watchPath -NewName 'watcher-renamed.txt'
+    Update-FromMain
     $null = Wait-For 'watcher detects rename' { (By-Name $main 'watcher-renamed.txt') -and -not (By-Name $main 'watcher-added.txt') } 60
     Remove-Item -LiteralPath $renamedPath
+    Update-FromMain
     $null = Wait-For 'watcher removes deleted file' { Assert-Page 'Page 0 / 0' } 60
     Invoke-Control (By-Id $main ClearQueryButton)
     $null = Wait-For 'original results retained' { Assert-Page 'Page 1 / 2' }
-    Write-Host 'Installed local watcher create, modify, rename and delete passed.'
+    Write-Host 'Installed manual create, modify, rename and delete reconciliation passed.'
 
     Invoke-Control (By-Id $main IndexSettingsButton)
-    $settings = Wait-For 'Index settings dialog for confirmed Clear' { Find-AppElement 'Index settings' }
+    $settings = Wait-For 'Index settings dialog for confirmed Clear' { Find-AppElement 'Settings' }
     Select-Tab (By-Name $settings 'Status')
     Invoke-Control (By-Name $settings 'Clear index')
     $yes = Wait-For 'clear confirmation Yes' { Find-AppControl 'Yes' ([System.Windows.Automation.ControlType]::Button) }
@@ -169,7 +194,7 @@ try {
     $null = Wait-For 'confirmed clear removes indexed results' { Assert-Page 'Page 0 / 0' }
     if (@(Get-ChildItem -LiteralPath $fixture -Filter 'document-*.txt' -File).Count -ne 51) { throw 'Clear changed the original source files.' }
     Invoke-Control (By-Id $main IndexSettingsButton)
-    $settings = Wait-For 'Index settings dialog for Resume' { Find-AppElement 'Index settings' }
+    $settings = Wait-For 'Index settings dialog for Resume' { Find-AppElement 'Settings' }
     Select-Tab (By-Name $settings 'Status')
     Invoke-Control (By-Name $settings 'Resume')
     $null = Wait-For 'Resume persisted and finishes its settings action' { (Read-Settings).Paused -eq $false -and (By-Name $settings 'Pause').Current.IsEnabled }
@@ -204,6 +229,7 @@ try {
         Set-Content -LiteralPath $filePath -Value $file.Text
         [IO.File]::SetLastWriteTimeUtc($filePath, [DateTimeOffset]::Parse($file.Modified).UtcDateTime)
     }
+    Update-FromMain
     Set-Text (By-Id $main SearchBox) 'sortfixture'
     $null = Wait-For 'three sort fixtures' { (By-Id $main ResultCount).Current.Name -eq '1–3 of 3 results' } 60
     $cases = @(
@@ -256,12 +282,12 @@ try {
         }
     }
     Resize-CheckedWindow $main 440 410 'Main minimum'
-    foreach ($controlId in @('SearchBox','SortBox','ViewOptions','PageSize','FirstPage','PreviousPage','NextPage','LastPage','IndexSettingsButton','ResultsList')) {
+    foreach ($controlId in @('SearchBox','SortBox','ViewOptions','PageSize','FirstPage','PreviousPage','NextPage','LastPage','IndexSettingsButton','ThemeToggle','ResultsList')) {
         Assert-VisibleInside $main { By-Id $main $controlId } $controlId
     }
     Capture-Window $main 'light-minimum-main'
     Invoke-Control (By-Id $main IndexSettingsButton)
-    $settings = Wait-For 'settings at minimum' { Find-AppElement 'Index settings' }
+    $settings = Wait-For 'settings at minimum' { Find-AppElement 'Settings' }
     Resize-CheckedWindow $settings 440 405 'Settings minimum'
     foreach ($label in @('Folders','Status','Preferences')) {
         Select-Tab (By-Name $settings $label)
@@ -271,18 +297,18 @@ try {
         Capture-Window $settings ("light-minimum-" + $label.ToLowerInvariant())
     }
     Invoke-Control (By-Name $settings 'Close')
-    $null = Wait-For 'minimum settings closed' { -not (Find-AppElement 'Index settings') }
+    $null = Wait-For 'minimum settings closed' { -not (Find-AppElement 'Settings') }
     Resize-CheckedWindow $main 970 690 'Main default'
     Write-Host 'Main and settings minimum dimensions and required control bounds passed.'
 
     # Missing source should be reported instead of passing a stale path to the shell.
     Invoke-Control (By-Id $main IndexSettingsButton)
-    $settings = Wait-For 'pause for unavailable file' { Find-AppElement 'Index settings' }
+    $settings = Wait-For 'pause for unavailable file' { Find-AppElement 'Settings' }
     Select-Tab (By-Name $settings 'Status')
     Invoke-Control (By-Name $settings 'Pause')
     $null = Wait-For 'pause before moving source' { (Read-Settings).Paused -eq $true -and (By-Name $settings 'Resume').Current.IsEnabled }
     Invoke-Control (By-Name $settings 'Close')
-    $null = Wait-For 'settings closed before missing-file test' { -not (Find-AppElement 'Index settings') }
+    $null = Wait-For 'settings closed before missing-file test' { -not (Find-AppElement 'Settings') }
     Set-Text (By-Id $main SearchBox) 'uniqueuiword'
     $null = Wait-For 'indexed original is visible' { (Assert-Page 'Page 1 / 1') -and (By-Name $main 'document-050.txt') }
     (By-Id $main SearchBox).SetFocus()
@@ -306,7 +332,7 @@ try {
     }
 
     Invoke-Control (By-Id $main IndexSettingsButton)
-    $settings = Wait-For 'settings for rebuild' { Find-AppElement 'Index settings' }
+    $settings = Wait-For 'settings for rebuild' { Find-AppElement 'Settings' }
     Select-Tab (By-Name $settings 'Status')
     Invoke-Control (By-Name $settings 'Rebuild index')
     $no = Wait-For 'cancel rebuild' { Find-AppControl 'No' ([System.Windows.Automation.ControlType]::Button) }
@@ -336,7 +362,7 @@ try {
         if ($process.MainWindowHandle -ne 0) { $ae::FromHandle($process.MainWindowHandle) }
     }
     $null = Wait-For 'restart restores 54 results and up-to-date status' {
-        (By-Id $main ResultCount).Current.Name -eq '1–54 of 54 results' -and (By-Name $main 'Index up to date')
+        (By-Id $main ResultCount).Current.Name -eq '1–54 of 54 results' -and (By-Name $main 'Saved index ready · Update now when needed')
     } 90
     $null = Wait-For 'restart settings remain persisted' { $s = Read-Settings; $s.PageSize -eq 250 -and -not $s.ShowPath -and $s.Theme -eq 'Light' }
     Set-Text (By-Id $main SearchBox) 'uniqueuiword'

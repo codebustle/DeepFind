@@ -38,12 +38,12 @@ function Assert-Count([int]$Count) {
 }
 function Open-Settings {
     Invoke-Control (By-Id $script:main IndexSettingsButton)
-    Wait-For 'Index settings' { Find-AppElement 'Index settings' }
+    Wait-For 'Settings' { Find-AppElement 'Settings' }
 }
 function Close-Settings($Window) {
     $null=Wait-For 'settings ready to close' { (By-Name $Window 'Apply changes').Current.IsEnabled }
     Invoke-Control (By-Name $Window 'Close')
-    $null=Wait-For 'settings closed' { -not (Find-AppElement 'Index settings') }
+    $null=Wait-For 'settings closed' { -not (Find-AppElement 'Settings') }
 }
 function Select-Folder($Window,[string]$Path) {
     # Native Windows picker; navigate to a test-only folder via its address bar.
@@ -108,7 +108,7 @@ try {
     Capture-Window $main 'system-first-run'
     Write-Host 'First run visible; opening folder settings via actual pointer.'
     Click-TestControl (By-Name $main 'Add folder')
-    $settings=Wait-For 'first run folder settings' { Find-AppElement 'Index settings' }
+    $settings=Wait-For 'first run folder settings' { Find-AppElement 'Settings' }
     Select-Tab (By-Name $settings 'Folders')
     Write-Host 'Opening native folder chooser via actual pointer.'
     Click-TestControl (By-Name $settings 'Add folder')
@@ -326,14 +326,11 @@ public static class DeepFindExplorerControl {
 
     $settings=Open-Settings
     Select-Tab (By-Name $settings 'Preferences')
-    Set-Text (By-Id $settings LocalHours) '0'
+    Set-Text (By-Id $settings MaxSize) '0'
     Invoke-Control (By-Name $settings 'Apply changes')
-    $null=Wait-For 'invalid local interval' { By-Name $settings 'Enter a file size from 1–1024 MB and check intervals from 1–720 hours.' }
-    Set-Text (By-Id $settings LocalHours) '3'
-    Set-Text (By-Id $settings NetworkHours) '721'
-    Invoke-Control (By-Name $settings 'Apply changes')
-    $null=Wait-For 'invalid network interval' { By-Name $settings 'Enter a file size from 1–1024 MB and check intervals from 1–720 hours.' }
-    Set-Text (By-Id $settings NetworkHours) '12'
+    $null=Wait-For 'invalid size limit' { By-Name $settings 'Enter a file size from 1–1024 MB.' }
+    Set-Text (By-Id $settings MaxSize) '100'
+    if ((By-Id $settings LocalHours) -or (By-Id $settings NetworkHours)) { throw 'Automatic update intervals remain visible.' }
     Set-Text (By-Id $settings IndexLocation) (Join-Path $workspace 'missing')
     Invoke-Control (By-Name $settings 'Apply changes')
     $null=Wait-For 'invalid custom index parent' { By-Name $settings 'Choose an existing index storage parent folder or leave the field empty to use the default.' }
@@ -345,13 +342,17 @@ public static class DeepFindExplorerControl {
     Invoke-Control (By-Name $settings 'Apply changes')
     $null=Wait-For 'valid preferences persisted' {
         $s=Read-Settings
-        $s.LocalHours -eq 3 -and $s.NetworkHours -eq 12 -and $s.MaxMegabytes -eq 1 -and $s.IncludeOtherFiles -and @($s.Exclusions) -contains 'notes.txt'
+        $s.MaxMegabytes -eq 1 -and $s.IncludeOtherFiles -and @($s.Exclusions) -contains 'notes.txt'
     }
     Close-Settings $settings
     Set-Text (By-Id $main SearchBox) 'harbour'
     $null=Wait-For 'excluded original no longer indexed' { Assert-Count 0 }
     if (-not (Test-Path -LiteralPath (Join-Path $fixture 'notes.txt'))) { throw 'Exclusion deleted original.' }
     [IO.File]::WriteAllText((Join-Path $fixture 'unsupportedfixture.bin'),'notindexablecontent')
+    $settings=Open-Settings
+    Select-Tab (By-Name $settings 'Status')
+    Click-TestControl (By-Name $settings 'Update now')
+    Close-Settings $settings
     Set-Text (By-Id $main SearchBox) 'unsupportedfixture'
     $null=Wait-For 'unsupported type name indexed with generic label' {
         $r=Find-Result 'unsupportedfixture.bin'
@@ -360,7 +361,7 @@ public static class DeepFindExplorerControl {
     Capture-Window $main 'system-format-unsupported'
     Set-Text (By-Id $main SearchBox) 'notindexablecontent'
     $null=Wait-For 'unsupported type content is not extracted' { Assert-Count 0 }
-    Write-Host 'Unsaved folder removal, invalid intervals/path, valid preferences, exclusion and optional generic file fallback passed.'
+    Write-Host 'Unsaved folder removal, invalid size/path, valid preferences, exclusion and manual generic file indexing passed.'
 
     $settings=Open-Settings
     Select-Tab (By-Name $settings 'Preferences')

@@ -57,14 +57,14 @@ function Close-Main {
 }
 function Open-Status {
     Invoke-Control (By-Id $script:main IndexSettingsButton)
-    $dialog=Wait-For 'Index settings' { Find-AppElement 'Index settings' }
+    $dialog=Wait-For 'Settings' { Find-AppElement 'Settings' }
     Select-Tab (By-Name $dialog 'Status')
     $dialog
 }
 function Close-Status($Dialog) {
     $null=Wait-For 'settings ready to close' { (By-Name $Dialog 'Apply changes').Current.IsEnabled }
     Invoke-Control (By-Name $Dialog 'Close')
-    $null=Wait-For 'settings closed' { -not (Find-AppElement 'Index settings') }
+    $null=Wait-For 'settings closed' { -not (Find-AppElement 'Settings') }
 }
 function Assert-Count([int]$Count) {
     $label=(By-Id $script:main ResultCount).Current.Name
@@ -143,6 +143,11 @@ try {
     $newFile=Join-Path $source 'network-added.txt'
     [IO.File]::WriteAllText($newFile,'networkneedle closedaddedword')
     Start-Main
+    $null=Wait-For 'restart retains saved index without source scan' { (Assert-Count 3) -and (By-Name $main 'Saved index ready · Update now when needed') }
+    if (By-Name $main 'network-added.txt') { throw 'Closed source change was indexed without user request.' }
+    $settings=Open-Status
+    Click-TestControl (By-Name $settings 'Update now')
+    Close-Status $settings
     $null=Wait-For 'closed changes reconcile to three distinct files' {
         (Assert-Count 3) -and (By-Name $main 'Index up to date') -and
         (By-Name $main 'network-first.txt') -and (By-Name $main 'network-renamed.txt') -and

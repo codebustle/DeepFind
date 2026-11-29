@@ -55,6 +55,14 @@ public sealed class TrackingStore
         return (long)command.ExecuteScalar()! != 0;
     }
 
+    public bool HasStartedScan()
+    {
+        using var database = Connect();
+        using var command = database.CreateCommand();
+        command.CommandText = "SELECT requested > 0 OR completed > 0 OR EXISTS (SELECT 1 FROM files) FROM scan_jobs WHERE id = 1";
+        return (long)command.ExecuteScalar()! != 0;
+    }
+
     public long RequestScan()
     {
         using var database = Connect();

@@ -16,7 +16,7 @@ The test project can also run on Linux with `dotnet test tests/DeepFind.Tests -c
 
 ## Search your files
 
-1. Open **Index settings**, add one or more folders, and choose **Apply changes**. Indexing runs while DeepFind is open.
+1. Open **Settings**, add one or more folders, and choose **Apply changes** for the initial index. After that, opening DeepFind searches the saved index immediately; source folders are not checked automatically. Use **Settings → Status → Update now** to reconcile new, changed, renamed or deleted files or continue an interrupted update. Resume and Rebuild are explicit user actions.
 2. Enter a word such as `apple`, quote an exact phrase such as `"hellow world"`, or use `AND`, `OR`, `filename:`, and `ext:`. Adjacent terms require both matches. The extension restriction applies to the whole search.
 3. Filter or sort the results, navigate all matching pages, or select 50, 100, 250, 500 or 1,000 matches per page. **View** controls which metadata and excerpt fields are visible; preferences persist. Press Enter on a selected result to open the file, Ctrl+P to preview indexed text, or Ctrl+C to copy its path. The result menu also opens Explorer. Ctrl+F or Ctrl+L focuses search.
 
@@ -24,7 +24,7 @@ PDF, DOCX, XLSX, PPTX, TXT, Markdown, CSV, and HTML are supported. Image-only PD
 
 ## Local data
 
-The index stores copies of extracted text under `%LOCALAPPDATA%\DeepFind` by default. Removing a source folder from **Index settings** removes its indexed files unless another selected folder covers them. DeepFind preserves indexed text from temporarily unavailable folders, even if source permissions have changed. **Clear index** deletes the current searchable content and pauses indexing. Changing the index location creates or reuses an index after restart. Clear the old index first if you want to remove its stored text. Diagnostic logs omit filenames, search terms, and extracted text.
+The index stores copies of extracted text under `%LOCALAPPDATA%\DeepFind` by default. Removing a source folder from **Settings** removes its indexed files unless another selected folder covers them. Use Update now after adding folders or changing extraction preferences. DeepFind preserves indexed text from temporarily unavailable folders, even if source permissions have changed. **Clear index** deletes the current searchable content and pauses indexing. Changing the index location creates or reuses an index after restart. Clear the old index first if you want to remove its stored text. Diagnostic logs omit filenames, search terms, and extracted text. The main toolbar switches Light/Dark immediately and remembers the choice.
 
 ## Build the installer
 
