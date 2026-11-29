@@ -5,6 +5,8 @@
            UpgradeCode="{ED6F0B68-C8E4-4F0A-A37B-C506335BA17A}" Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="A newer version of DeepFind is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <Icon Id="DeepFind.ico" SourceFile="$(var.AppIconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="DeepFind.ico" />
     <Property Id="REMOVEINDEX" Secure="yes" />
     <Property Id="DESKTOPSHORTCUT" Secure="yes" />
     <Property Id="DESKTOPSHORTCUTOWNED">
@@ -41,7 +43,8 @@
             <File Id="DeepFindExecutable" Source="$(var.AppPublishDir)/DeepFind.App.exe" />
             <RegistryValue Root="HKCU" Key="Software\DeepFind\Installer" Name="Application" Type="integer" Value="1" KeyPath="yes" />
             <Shortcut Id="DeepFindShortcut" Directory="ProgramMenuFolder" Name="DeepFind"
-                      Description="Search indexed files" Target="[#DeepFindExecutable]" WorkingDirectory="INSTALLFOLDER" />
+                      Description="Search indexed files" Target="[#DeepFindExecutable]" WorkingDirectory="INSTALLFOLDER"
+                      Icon="DeepFind.ico" IconIndex="0" />
             <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
             <RemoveFolder Id="RemoveProgramsFolderIfEmpty" Directory="ProgramsFolder" On="uninstall" />
             <util:RemoveFolderEx On="uninstall" Property="DeepFindDefaultData" />

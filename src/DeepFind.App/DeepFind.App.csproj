@@ -4,8 +4,10 @@
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets/DeepFind.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets/DeepFind.ico" />
     <ProjectReference Include="../DeepFind.Core/DeepFind.Core.csproj" />
     <ProjectReference Include="../DeepFind.Infrastructure/DeepFind.Infrastructure.csproj" />
     <ProjectReference Include="../DeepFind.Search/DeepFind.Search.csproj" />
