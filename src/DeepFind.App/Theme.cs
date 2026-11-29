@@ -81,6 +81,7 @@ internal static class Theme
     // supported native frame behavior if the optional attributes are unavailable.
     public static void AttachWindow(Window window)
     {
+        WindowPlacement.Attach(window);
         window.SourceInitialized += (_, _) => ApplyWindowFrame(window);
         ApplyWindowFrame(window);
     }
